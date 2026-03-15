@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flipbook Reader</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{
+  background:radial-gradient(ellipse at center,#2c1a0e 0%,#0d0d0d 100%);
+  min-height:100vh;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  font-family:Arial,sans-serif;overflow:hidden;user-select:none;
+}
+
+/* ── Upload screen ── */
+#upload-screen{display:flex;flex-direction:column;align-items:center;gap:22px;color:#fff;}
+#upload-screen h1{font-size:2.2em;color:#f0c070;text-shadow:0 0 20px rgba(240,192,112,.5);}
+#upload-screen p{color:#aaa;}
+#file-input{display:none;}
+.upload-btn{
+  background:linear-gradient(135deg,#c0813a,#8b4513);
+  color:white;border:none;padding:15px 42px;font-size:1.1em;
+  border-radius:8px;cursor:pointer;transition:all .3s;
+  box-shadow:0 4px 20px rgba(192,129,58,.4);
+}
+.upload-btn:hover{background:linear-gradient(135deg,#d4924a,#a0551d);transform:translateY(-2px);}
+
+/* ── Loading screen ── */
+#loading-screen{display:none;flex-direction:column;align-items:center;color:#f0c070;gap:14px;}
+.spinner{width:50px;height:50px;border:4px solid rgba(240,192,112,.2);border-top:4px solid #f0c070;border-radius:50%;animation:spin 1s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+#progress-bar-wrap{width:300px;height:8px;background:rgba(255,255,255,.1);border-radius:4px;overflow:hidden;}
+#progress-bar{height:100%;width:0%;background:linear-gradient(90deg,#c0813a,#f0c070);transition:width .3s;border-radius:4px;}
+
+/* ── Flipbook screen ── */
+#flipbook-screen{display:none;flex-direction:column;align-items:center;gap:10px;width:100%;}
+#book-title{
+  color:#f0c070;font-size:1em;letter-spacing:3px;text-transform:uppercase;
+  text-shadow:0 0 10px rgba(240,192,112,.5);
+  max-width:90vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+
+/* ── Book ── */
+#book-wrapper{position:relative;display:inline-block;}
+#book{
+  position:relative;display:flex;align-items:stretch;
+  background:#1a0a00;
+  box-shadow:0 25px 70px rgba(0,0,0,.85);
+}
+.static-half{position:relative;overflow:hidden;flex-shrink:0;background:#e8e0d0;}
+.static-half img{width:100%;height:100%;object-fit:fill;display:block;pointer-events:none;}
+#spine{
+  width:6px;flex-shrink:0;
+  background:linear-gradient(180deg,#7a4020,#3d1f0a,#7a4020);
+  box-shadow:inset -2px 0 4px rgba(0,0,0,.5),inset 2px 0 4px rgba(0,0,0,.5);
+  z-index:50;transition:opacity .3s, width .4s;
+}
+
+/* ── Flip ── */
+#flip-wrap{position:absolute;top:0;z-index:100;pointer-events:none;perspective:2000px;}
+#flipper{
+  width:100%;height:100%;position:relative;
+  transform-style:preserve-3d;transform-origin:left center;
+  transition:transform 0.85s cubic-bezier(.645,.045,.355,1);
+}
+.flip-face{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden;
+}
+.flip-face img{width:100%;height:100%;object-fit:fill;display:block;}
+#face-back{transform:rotateY(180deg);}
+#flip-shadow-right{
+  position:absolute;top:0;right:0;width:100%;height:100%;
+  background:linear-gradient(to right,rgba(0,0,0,.18) 0%,transparent 45%);
+  pointer-events:none;z-index:10;opacity:0;transition:opacity .4s;
+}
+#flip-shadow-left{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  background:linear-gradient(to left,rgba(0,0,0,.18) 0%,transparent 45%);
+  pointer-events:none;z-index:10;opacity:0;transition:opacity .4s;
+}
+#book-shadow{
+  position:absolute;bottom:-16px;left:5%;right:5%;height:20px;
+  background:radial-gradient(ellipse,rgba(0,0,0,.65) 0%,transparent 70%);
+  pointer-events:none;
+}
+
+/* ── Frecce ── */
+.arrow-side{
+  position:absolute;top:50%;transform:translateY(-50%);
+  width:40px;height:74px;background:rgba(192,129,58,.1);border:none;cursor:pointer;
+  color:rgba(240,192,112,.45);font-size:2em;transition:all .25s;border-radius:4px;
+  display:flex;align-items:center;justify-content:center;z-index:200;
+}
+.arrow-side:hover{background:rgba(192,129,58,.35);color:#f0c070;}
+.arrow-side:disabled{opacity:.1;cursor:default;}
+#arrow-left{left:-52px;}#arrow-right{right:-52px;}
+
+/* ── Controlli ── */
+#controls{display:flex;align-items:center;gap:14px;margin-top:6px;}
+.nav-btn{
+  background:linear-gradient(135deg,#c0813a,#8b4513);
+  color:white;border:none;width:42px;height:42px;border-radius:50%;
+  font-size:1.2em;cursor:pointer;transition:all .2s;
+  box-shadow:0 3px 10px rgba(0,0,0,.4);
+  display:flex;align-items:center;justify-content:center;
+}
+.nav-btn:hover{background:linear-gradient(135deg,#d4924a,#a0551d);transform:scale(1.1);}
+.nav-btn:active{transform:scale(.95);}
+.nav-btn:disabled{opacity:.25;cursor:default;transform:none!important;}
+#page-slider{width:180px;accent-color:#c0813a;cursor:pointer;}
+#page-info{color:#f0c070;font-size:.88em;min-width:120px;text-align:center;}
+#key-hint{color:rgba(255,255,255,.22);font-size:.70em;margin-top:1px;}
+
+#back-btn{
+  position:fixed;top:14px;left:14px;
+  background:rgba(192,129,58,.25);color:#f0c070;
+  border:1px solid rgba(240,192,112,.25);padding:6px 14px;
+  border-radius:5px;cursor:pointer;font-size:.82em;transition:all .2s;z-index:500;
+}
+#back-btn:hover{background:rgba(192,129,58,.45);}
+
+/* ── ZOOM overlay ── */
+#zoom-overlay{
+  display:none;position:fixed;inset:0;z-index:1000;
+  background:rgba(0,0,0,.88);
+  align-items:center;justify-content:center;
+  cursor:zoom-out;
+}
+#zoom-overlay.active{display:flex;}
+#zoom-img{
+  max-width:92vw;max-height:92vh;
+  object-fit:contain;
+  box-shadow:0 0 60px rgba(0,0,0,.9);
+  border-radius:2px;
+  cursor:zoom-out;
+}
+#zoom-hint{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+  color:rgba(255,255,255,.4);font-size:.78em;pointer-events:none;
+}
+/* cursore zoom sulle pagine statiche */
+.static-half{cursor:zoom-in;}
+</style>
+</head>
+<body>
+
+<!-- Upload -->
+<div id="upload-screen">
+  <h1>📖 Flipbook Reader</h1>
+  <p>Carica un PDF per sfogliarlo come un libro</p>
+  <button class="upload-btn" onclick="document.getElementById('file-input').click()">📂 Scegli PDF</button>
+  <input type="file" id="file-input" accept=".pdf" onchange="loadPDF(this)">
+</div>
+
+<!-- Loading -->
+<div id="loading-screen">
+  <div class="spinner"></div>
+  <span id="loading-text">Caricamento...</span>
+  <div id="progress-bar-wrap"><div id="progress-bar"></div></div>
+  <span id="loading-sub" style="font-size:.8em;color:rgba(240,192,112,.5);">Le pagine vengono renderizzate ad alta risoluzione</span>
+</div>
+
+<!-- Flipbook -->
+<div id="flipbook-screen">
+  <button id="back-btn" onclick="goBack()">← Carica altro PDF</button>
+  <div id="book-title"></div>
+
+  <div id="book-wrapper">
+    <button class="arrow-side" id="arrow-left"  onclick="prevPage()">&#8249;</button>
+    <div id="book">
+      <div class="static-half" id="left-half"  onclick="zoomPage('left')">
+        <img id="left-img" src="" draggable="false">
+        <div id="flip-shadow-left"></div>
+      </div>
+      <div id="spine"></div>
+      <div class="static-half" id="right-half" onclick="zoomPage('right')">
+        <img id="right-img" src="" draggable="false">
+        <div id="flip-shadow-right"></div>
+      </div>
+      <div id="flip-wrap">
+        <div id="flipper">
+          <div class="flip-face" id="face-front"><img id="img-front" src="" draggable="false"></div>
+          <div class="flip-face" id="face-back"><img  id="img-back"  src="" draggable="false"></div>
+        </div>
+      </div>
+      <div id="book-shadow"></div>
+    </div>
+    <button class="arrow-side" id="arrow-right" onclick="nextPage()">&#8250;</button>
+  </div>
+
+  <div id="controls">
+    <button class="nav-btn" id="btn-first" onclick="firstPage()">&#8676;</button>
+    <button class="nav-btn" id="btn-prev"  onclick="prevPage()">&#8249;</button>
+    <input  type="range" id="page-slider" min="1" value="1" step="2">
+    <button class="nav-btn" id="btn-next"  onclick="nextPage()">&#8250;</button>
+    <button class="nav-btn" id="btn-last"  onclick="lastPage()">&#8677;</button>
+  </div>
+  <div id="page-info"></div>
+  <div id="key-hint">← → sfoglia &nbsp;|&nbsp; clic sulla pagina = zoom lettura &nbsp;|&nbsp; Home/End</div>
+</div>
+
+<!-- Zoom overlay -->
+<div id="zoom-overlay" onclick="closeZoom()">
+  <img id="zoom-img" src="" draggable="false" onclick="closeZoom()">
+  <div id="zoom-hint">Clicca o premi ESC per chiudere</div>
+</div>
+
+<!-- PDF.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/1.12.4/jquery.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/turn.js/3/turn.min.js"></script>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+var pdfDoc=null, totalPages=0, pageRatioW=1, pageRatioH=1;
+var renderedPages={};   // indice pagina → dataURL alta risoluzione
+var spread=0, MAX_SPREAD=0, SPREADS=[], animating=false;
+
+// DPI alto per testo nitido
+var RENDER_SCALE = 2.8;
+
+async function loadPDF(input) {
+  var file = input.files[0];
+  if(!file) return;
+  document.getElementById('upload-screen').style.display='none';
+  document.getElementById('loading-screen').style.display='flex';
+  document.getElementById('loading-text').textContent='Lettura PDF...';
+
+  var buf = await file.arrayBuffer();
+  pdfDoc = await pdfjsLib.getDocument({data:buf}).promise;
+  totalPages = pdfDoc.numPages;
+
+  var fp = await pdfDoc.getPage(1);
+  var vp0 = fp.getViewport({scale:1});
+  pageRatioW = vp0.width;
+  pageRatioH = vp0.height;
+
+  // Renderizza tutte le pagine ad alta risoluzione
+  for(var i=1;i<=totalPages;i++){
+    document.getElementById('loading-text').textContent = 'Pagina '+i+' di '+totalPages+'...';
+    document.getElementById('progress-bar').style.width = (i/totalPages*100)+'%';
+    var pg = await pdfDoc.getPage(i);
+    var vp = pg.getViewport({scale: RENDER_SCALE});
+    var c  = document.createElement('canvas');
+    c.width=vp.width; c.height=vp.height;
+    await pg.render({canvasContext:c.getContext('2d'), viewport:vp}).promise;
+    renderedPages[i] = c.toDataURL('image/jpeg', 0.95);
+  }
+
+  buildSpreads(totalPages);
+  initFlipbook(file.name);
+}
+
+// Costruisce layout spreads: copertina singola, doppi interni, retrocopertina singola
+function buildSpreads(n) {
+  SPREADS = [];
+  if(n === 1) {
+    SPREADS.push({type:'single', page:1, label:'Pagina 1'});
+  } else {
+    SPREADS.push({type:'single', page:1, label:'Copertina'});
+    for(var i=2; i<n; i+=2){
+      if(i+1<=n-1){
+        SPREADS.push({type:'double', left:i, right:i+1, label:'Pagine '+i+'–'+(i+1)});
+      } else {
+        // pagina dispari solitaria prima della retrocopertina
+        SPREADS.push({type:'single', page:i, label:'Pagina '+i});
+      }
+    }
+    SPREADS.push({type:'single', page:n, label: n===1?'Pagina 1':'Retrocopertina'});
+  }
+  MAX_SPREAD = SPREADS.length - 1;
+}
+
+function imgSrc(p){ return (p>=1&&p<=totalPages) ? renderedPages[p] : null; }
+
+function calcSize(){
+  var vw=window.innerWidth, vh=window.innerHeight;
+  var ratio = pageRatioW/pageRatioH;
+  var maxW=Math.min(vw*0.88, 1300), maxH=vh*0.76;
+  var sw=maxH*ratio;
+  if(sw*2+6>maxW){ sw=(maxW-6)/2; maxH=sw/ratio; }
+  return {pw:Math.floor(sw), ph:Math.floor(maxH)};
+}
+
+function applyLayout(sp){
+  var s=calcSize(), sp_data=SPREADS[sp];
+  var lh=document.getElementById('left-half');
+  var rh=document.getElementById('right-half');
+  var spine=document.getElementById('spine');
+  var fw=document.getElementById('flip-wrap');
+  lh.style.height=rh.style.height=fw.style.height=s.ph+'px';
+  if(sp_data.type==='single'){
+    lh.style.width='0px'; spine.style.opacity='0'; spine.style.width='0px';
+    rh.style.width=s.pw+'px'; fw.style.width=s.pw+'px'; fw.style.left='0px';
+  } else {
+    lh.style.width=s.pw+'px'; spine.style.opacity='1'; spine.style.width='6px';
+    rh.style.width=s.pw+'px'; fw.style.width=s.pw+'px'; fw.style.left=(s.pw+6)+'px';
+  }
+}
+
+function renderSpread(sp){
+  var sp_data=SPREADS[sp];
+  var li=document.getElementById('left-img'), ri=document.getElementById('right-img');
+  if(sp_data.type==='single'){
+    li.src=''; li.style.visibility='hidden';
+    var s=imgSrc(sp_data.page);
+    if(s){ri.src=s;ri.style.visibility='visible';}else{ri.src='';ri.style.visibility='hidden';}
+  } else {
+    var ls=imgSrc(sp_data.left);
+    if(ls){li.src=ls;li.style.visibility='visible';}else{li.src='';li.style.visibility='hidden';}
+    var rs=imgSrc(sp_data.right);
+    if(rs){ri.src=rs;ri.style.visibility='visible';}else{ri.src='';ri.style.visibility='hidden';}
+  }
+}
+
+function resetFlipper(){
+  var fl=document.getElementById('flipper');
+  fl.style.transition='none'; fl.style.transform='rotateY(0deg)';
+  document.getElementById('img-front').src=''; document.getElementById('img-back').src='';
+}
+
+function flipForward(){
+  if(animating||spread>=MAX_SPREAD) return;
+  animating=true;
+  var s=calcSize(), cur=SPREADS[spread], next=SPREADS[spread+1];
+  var fl=document.getElementById('flipper'), fw=document.getElementById('flip-wrap');
+  var rsh=document.getElementById('flip-shadow-right');
+  var frontPage=cur.type==='single'?cur.page:cur.right;
+  var backPage=next.type==='double'?next.left:next.page;
+  document.getElementById('img-front').src=imgSrc(frontPage)||'';
+  document.getElementById('img-back').src=imgSrc(backPage)||'';
+  fw.style.left=cur.type==='single'?'0px':(s.pw+6)+'px';
+  fl.style.transition='none'; fl.style.transform='rotateY(0deg)';
+  var ri=document.getElementById('right-img');
+  var nrs=next.type==='double'?imgSrc(next.right):null;
+  if(nrs){ri.src=nrs;ri.style.visibility='visible';}else{ri.src='';ri.style.visibility='hidden';}
+  rsh.style.opacity='0.5';
+  requestAnimationFrame(function(){requestAnimationFrame(function(){
+    fl.style.transition='transform 0.85s cubic-bezier(.645,.045,.355,1)';
+    fl.style.transform='rotateY(-180deg)';
+    setTimeout(function(){
+      spread++; applyLayout(spread); renderSpread(spread); resetFlipper();
+      rsh.style.opacity='0'; updateUI(); animating=false;
+    },880);
+  });});
+}
+
+function flipBackward(){
+  if(animating||spread<=0) return;
+  animating=true;
+  var s=calcSize(), cur=SPREADS[spread], prev=SPREADS[spread-1];
+  var fl=document.getElementById('flipper'), fw=document.getElementById('flip-wrap');
+  var lsh=document.getElementById('flip-shadow-left');
+  var frontPage=cur.type==='single'?cur.page:cur.left;
+  var backPage=prev.type==='double'?prev.right:prev.page;
+  document.getElementById('img-front').src=imgSrc(backPage)||'';
+  document.getElementById('img-back').src=imgSrc(frontPage)||'';
+  fw.style.left=cur.type==='single'?'0px':(s.pw+6)+'px';
+  fl.style.transition='none'; fl.style.transform='rotateY(-180deg)';
+  var li=document.getElementById('left-img');
+  var pls=prev.type==='double'?imgSrc(prev.left):null;
+  if(pls){li.src=pls;li.style.visibility='visible';}else{li.src='';li.style.visibility='hidden';}
+  lsh.style.opacity='0.5';
+  requestAnimationFrame(function(){requestAnimationFrame(function(){
+    fl.style.transition='transform 0.85s cubic-bezier(.645,.045,.355,1)';
+    fl.style.transform='rotateY(0deg)';
+    setTimeout(function(){
+      spread--; applyLayout(spread); renderSpread(spread); resetFlipper();
+      lsh.style.opacity='0'; updateUI(); animating=false;
+    },880);
+  });});
+}
+
+function nextPage(){flipForward();}
+function prevPage(){flipBackward();}
+function firstPage(){if(animating)return;spread=0;applyLayout(0);renderSpread(0);resetFlipper();updateUI();}
+function lastPage(){if(animating)return;spread=MAX_SPREAD;applyLayout(MAX_SPREAD);renderSpread(MAX_SPREAD);resetFlipper();updateUI();}
+
+document.getElementById('page-slider').addEventListener('input',function(){
+  if(animating)return;
+  var sp=parseInt(this.value);
+  sp=Math.max(0,Math.min(sp,MAX_SPREAD));
+  spread=sp;applyLayout(sp);renderSpread(sp);resetFlipper();updateUI();
+});
+
+function updateUI(){
+  var sp_data=SPREADS[spread];
+  document.getElementById('page-info').textContent=sp_data.label;
+  document.getElementById('page-slider').value=spread;
+  document.getElementById('page-slider').max=MAX_SPREAD;
+  var atS=(spread<=0),atE=(spread>=MAX_SPREAD);
+  ['btn-first','btn-prev','arrow-left'].forEach(function(id){document.getElementById(id).disabled=atS;});
+  ['btn-next','btn-last','arrow-right'].forEach(function(id){document.getElementById(id).disabled=atE;});
+}
+
+// ── Zoom lettura ──────────────────────────────────────────────────
+function zoomPage(side){
+  if(animating) return;
+  var sp_data=SPREADS[spread];
+  var pageNum=null;
+  if(sp_data.type==='single'){
+    pageNum=sp_data.page;
+  } else {
+    pageNum = side==='left' ? sp_data.left : sp_data.right;
+  }
+  if(!pageNum||!imgSrc(pageNum)) return;
+  document.getElementById('zoom-img').src=imgSrc(pageNum);
+  document.getElementById('zoom-overlay').classList.add('active');
+}
+
+function closeZoom(){
+  document.getElementById('zoom-overlay').classList.remove('active');
+}
+
+function goBack(){
+  spread=0;animating=false;renderedPages={};pdfDoc=null;
+  document.getElementById('flipbook-screen').style.display='none';
+  document.getElementById('upload-screen').style.display='flex';
+  document.getElementById('file-input').value='';
+  document.getElementById('progress-bar').style.width='0%';
+}
+
+document.addEventListener('keydown',function(e){
+  if(document.getElementById('zoom-overlay').classList.contains('active')){
+    if(e.key==='Escape') closeZoom();
+    return;
+  }
+  switch(e.key){
+    case 'ArrowRight':case ' ':nextPage();e.preventDefault();break;
+    case 'ArrowLeft':prevPage();e.preventDefault();break;
+    case 'Home':firstPage();e.preventDefault();break;
+    case 'End':lastPage();e.preventDefault();break;
+  }
+});
+
+function initFlipbook(filename){
+  document.getElementById('loading-screen').style.display='none';
+  document.getElementById('flipbook-screen').style.display='flex';
+  document.getElementById('book-title').textContent=filename.replace(/\.pdf$/i,'').replace(/_/g,' ');
+  spread=0; animating=false;
+  applyLayout(0); renderSpread(0); updateUI();
+}
+
+window.addEventListener('resize',function(){
+  if(!pdfDoc||animating) return;
+  applyLayout(spread); renderSpread(spread);
+});
+</script>
+</body>
+</html>
